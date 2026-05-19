@@ -4,7 +4,7 @@ This is a reading guide, not API docs. Follow the sections in order. Each sectio
 
 The goal: by the time you've read all 8 sections, you'll be able to read any Rails codebase without getting lost.
 
-> **Status:** Sections 1–4 and 6–8 are written (Phases 0–2 done). Section 5 (views, partials, Hotwire) lands with Phase 6.
+> **Status:** Sections 1–4 and 6–8 are written (Phases 0–3 done). Section 3 now also covers self-referential and `has_many :through` associations. Section 5 (views, partials, Hotwire) lands with Phase 6.
 
 ---
 
@@ -341,11 +341,52 @@ user.posts.count                   # SELECT COUNT(*)
 post.user                          # loads the parent user
 ```
 
-We'll add more in later phases:
+Phase 3 introduces two more association shapes worth a closer look:
 
-- `has_many :through` — Phase 3 (`User.following`)
+#### Self-referential `belongs_to` — the Follow model
+
+`app/models/follow.rb:1-15` — both `belongs_to` declarations on `Follow` point at `User`. Because the association names (`:follower`, `:followed`) don't match a `Follower` / `Followed` class, you have to spell it out:
+
+```ruby
+belongs_to :follower, class_name: "User"
+belongs_to :followed, class_name: "User"
+```
+
+Two columns on the same row, both pointing at the *same* table — that's what makes it "self-referential."
+
+The migration uses `t.references :follower, foreign_key: { to_table: :users }` (see `db/migrate/20260519152724_create_follows.rb`). Without `to_table: :users`, Rails would assume there's a `followers` table and the FK would fail.
+
+#### `has_many :through` — the friendly accessors
+
+Once `Follow` exists, the *user* side gets two associations of each kind:
+
+```ruby
+# app/models/user.rb
+has_many :active_follows,  class_name: "Follow", foreign_key: :follower_id, dependent: :destroy
+has_many :passive_follows, class_name: "Follow", foreign_key: :followed_id, dependent: :destroy
+
+has_many :following, through: :active_follows,  source: :followed
+has_many :followers, through: :passive_follows, source: :follower
+```
+
+The first pair (`active_follows`, `passive_follows`) hands you the join rows directly. The second pair (`following`, `followers`) reaches *through* those join rows to the users on the other side. `source: :followed` says "on the join model, follow the `followed` association to get the actual user."
+
+This gives you a clean API in every layer:
+
+```ruby
+alice.following            # => [users alice follows]
+alice.followers            # => [users following alice]
+alice.following?(bob)      # => true
+alice.follow(carol)        # creates a Follow row idempotently
+alice.unfollow(bob)        # destroys it
+```
+
+Note `Current.user.posts.find(params[:id])` (in `PostsController#destroy`) and the same pattern in `User#follow` — using an association to scope a query is a load-bearing security idiom: a user can't destroy someone else's post or modify their own follow set in a way that affects another user, because the lookup is constrained by the association.
+
+#### Coming in later phases
+
 - Polymorphic `belongs_to` — Phase 4 (`Like.likeable`)
-- Self-referential — Phase 3 (`Follow.follower` / `Follow.followed`)
+- `after_create_commit` callback — Phase 5 (hashtag parsing on Post)
 
 ### 3.3 Validations
 
