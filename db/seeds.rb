@@ -40,4 +40,18 @@ POSTS.each do |username, bodies|
   end
 end
 
-puts "Seeded #{User.count} users and #{Post.count} posts."
+# A small follow graph so the timeline isn't a single-user feed.
+# ada → linus, linus → grace, grace → ada
+FOLLOWS = [
+  %w[ ada   linus ],
+  %w[ linus grace ],
+  %w[ grace ada   ]
+].freeze
+
+FOLLOWS.each do |follower_name, followed_name|
+  follower = User.find_by!(username: follower_name)
+  followed = User.find_by!(username: followed_name)
+  follower.follow(followed)
+end
+
+puts "Seeded #{User.count} users, #{Post.count} posts, #{Follow.count} follows."

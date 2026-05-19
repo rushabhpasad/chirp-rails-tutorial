@@ -50,6 +50,46 @@ class UserTest < ActiveSupport::TestCase
     assert_includes user.errors.attribute_names, :bio
   end
 
+  # --- Follow helpers ---
+
+  test "follow creates a Follow row and is idempotent" do
+    alice = users(:one)
+    carol = build_user(username: "carol", email_address: "carol@example.com").tap(&:save!)
+
+    assert_difference -> { Follow.count }, +1 do
+      alice.follow(carol)
+    end
+    assert_no_difference -> { Follow.count } do
+      alice.follow(carol)   # idempotent — find_or_create_by!
+    end
+    assert alice.following?(carol)
+  end
+
+  test "follow ignores attempts to follow self" do
+    alice = users(:one)
+    assert_no_difference -> { Follow.count } do
+      alice.follow(alice)
+    end
+  end
+
+  test "unfollow removes the Follow row" do
+    alice = users(:one)
+    bob   = users(:two)   # fixture: alice already follows bob
+
+    assert alice.following?(bob)
+    assert_difference -> { Follow.count }, -1 do
+      alice.unfollow(bob)
+    end
+    assert_not alice.following?(bob)
+  end
+
+  test "timeline_user_ids includes followed users + self" do
+    alice = users(:one)
+    bob   = users(:two)
+    assert_includes alice.timeline_user_ids, alice.id
+    assert_includes alice.timeline_user_ids, bob.id
+  end
+
   private
 
   def build_user(attrs = {})

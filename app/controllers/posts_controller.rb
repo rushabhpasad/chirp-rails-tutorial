@@ -4,7 +4,7 @@ class PostsController < ApplicationController
 
   def index
     @post  = Post.new                              # for the composer form
-    @posts = Post.recent.with_author.limit(50)
+    @posts = timeline_posts.recent.with_author.limit(50)
   end
 
   def create
@@ -12,7 +12,7 @@ class PostsController < ApplicationController
     if @post.save
       redirect_to root_path, notice: "Posted."
     else
-      @posts = Post.recent.with_author.limit(50)
+      @posts = timeline_posts.recent.with_author.limit(50)
       render "posts/index", status: :unprocessable_entity
     end
   end
@@ -30,5 +30,15 @@ class PostsController < ApplicationController
 
   def post_params
     params.require(:post).permit(:body)
+  end
+
+  # Signed-in: posts from people you follow + your own.
+  # Signed-out: everything (so the homepage isn't an empty screen for visitors).
+  def timeline_posts
+    if authenticated?
+      Post.from_users(Current.user.timeline_user_ids)
+    else
+      Post.all
+    end
   end
 end

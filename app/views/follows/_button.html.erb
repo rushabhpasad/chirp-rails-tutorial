@@ -1,0 +1,13 @@
+<%# Usage: <%= render "follows/button", target: @user %>
+     Renders nothing if signed-out or viewing own profile. %>
+<% if authenticated? && Current.user != target %>
+  <% if Current.user.following?(target) %>
+    <%= button_to "Unfollow", user_follow_path(user_id: target.id),
+          method: :delete,
+          class: "rounded-md px-4 py-2 border border-gray-300 text-sm font-medium hover:bg-gray-50" %>
+  <% else %>
+    <%= button_to "Follow", user_follow_path(user_id: target.id),
+          method: :post,
+          class: "rounded-md px-4 py-2 bg-blue-600 text-white text-sm font-medium hover:bg-blue-500" %>
+  <% end %>
+<% end %>

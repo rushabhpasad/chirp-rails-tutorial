@@ -5,6 +5,25 @@ class User < ApplicationRecord
   has_many :sessions, dependent: :destroy
   has_many :posts,    dependent: :destroy
 
+  # --- Follow graph (self-referential through `follows`) ---
+
+  # Rows where I'm the follower (people I follow).
+  has_many :active_follows,
+           class_name: "Follow",
+           foreign_key: :follower_id,
+           dependent: :destroy
+
+  # Rows where I'm the followed (people who follow me).
+  has_many :passive_follows,
+           class_name: "Follow",
+           foreign_key: :followed_id,
+           dependent: :destroy
+
+  has_many :following, through: :active_follows,  source: :followed
+  has_many :followers, through: :passive_follows, source: :follower
+
+  # --- Normalizers + validations ---
+
   normalizes :email_address, with: ->(e) { e.strip.downcase }
   normalizes :username,      with: ->(u) { u.to_s.strip.downcase }
   normalizes :bio,           with: ->(b) { b.to_s.strip.presence }
@@ -15,4 +34,24 @@ class User < ApplicationRecord
             uniqueness: true,
             format: { with: USERNAME_FORMAT, message: "must be 3–20 letters, digits, or underscores" }
   validates :bio, length: { maximum: 280 }, allow_nil: true
+
+  # --- Follow helpers ---
+
+  def follow(other_user)
+    return if other_user == self
+    active_follows.find_or_create_by!(followed: other_user)
+  end
+
+  def unfollow(other_user)
+    active_follows.find_by(followed: other_user)&.destroy
+  end
+
+  def following?(other_user)
+    following.exists?(other_user.id)
+  end
+
+  # IDs that should appear in this user's timeline: people they follow + themselves.
+  def timeline_user_ids
+    following.ids + [id]
+  end
 end

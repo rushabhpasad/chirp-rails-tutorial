@@ -16,12 +16,18 @@
   <% end %>
 
   <section class="space-y-3">
-    <h2 class="text-lg font-semibold text-gray-700">Latest posts</h2>
+    <h2 class="text-lg font-semibold text-gray-700">
+      <%= authenticated? ? "Your timeline" : "Latest posts" %>
+    </h2>
 
     <% if @posts.any? %>
       <%= render @posts %>
+    <% elsif authenticated? %>
+      <p class="text-gray-500 italic">
+        Your timeline is empty. Follow some people to see their posts here.
+      </p>
     <% else %>
-      <p class="text-gray-500 italic">No posts yet. Be the first.</p>
+      <p class="text-gray-500 italic">No posts yet.</p>
     <% end %>
   </section>
 </div>

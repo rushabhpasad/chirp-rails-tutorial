@@ -1,0 +1,4 @@
+# alice (users :one) follows bob (users :two).
+alice_follows_bob:
+  follower: one
+  followed: two

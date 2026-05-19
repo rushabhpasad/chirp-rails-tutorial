@@ -17,6 +17,11 @@ Rails.application.routes.draw do
   # --- Posts ---
   resources :posts, only: [:index, :create, :destroy]
 
+  # --- Follows (nested under users) ---
+  resources :users, only: [] do
+    resource :follow, only: [:create, :destroy]
+  end
+
   # --- Health check (used by load balancers) ---
   get "up" => "rails/health#show", as: :rails_health_check
 

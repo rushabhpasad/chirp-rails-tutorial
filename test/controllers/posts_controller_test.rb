@@ -67,4 +67,29 @@ class PostsControllerTest < ActionDispatch::IntegrationTest
     assert_select "article p", text: "Hello, world!"
     assert_select "article p", text: "Just shipped a thing 🚀", count: 0
   end
+
+  test "signed-in timeline only shows posts from followed users + self" do
+    # carol has a post but alice doesn't follow her
+    carol = User.create!(username: "carol", email_address: "carol@example.com",
+                         password: "secret123", password_confirmation: "secret123")
+    carol.posts.create!(body: "Carol's post (should be hidden from alice).")
+
+    sign_in_as @alice
+    get root_path
+    assert_response :success
+    # alice has own posts + bob's (fixture follow), but not carol's
+    assert_select "article p", text: "Hello, world!", minimum: 1            # alice's
+    assert_select "article p", text: "Just shipped a thing 🚀", minimum: 1   # bob's
+    assert_select "article p", text: /Carol's post/, count: 0
+  end
+
+  test "signed-out timeline shows all posts" do
+    carol = User.create!(username: "carol", email_address: "carol@example.com",
+                         password: "secret123", password_confirmation: "secret123")
+    carol.posts.create!(body: "Carol's public post.")
+
+    get root_path
+    assert_response :success
+    assert_select "article p", text: "Carol's public post.", minimum: 1
+  end
 end
