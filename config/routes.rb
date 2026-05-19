@@ -12,13 +12,14 @@ Rails.application.routes.draw do
   patch "/settings", to: "users#update"
 
   # --- Public profile at /@username ---
-  # Constrained so /@ada is a profile, but /password reset paths aren't shadowed.
   get "/@:username", to: "users#show", as: :profile, constraints: { username: /[A-Za-z0-9_]+/ }
+
+  # --- Posts ---
+  resources :posts, only: [:index, :create, :destroy]
 
   # --- Health check (used by load balancers) ---
   get "up" => "rails/health#show", as: :rails_health_check
 
   # --- Root ---
-  # Phase 2 will point this at posts#index. For now, show a placeholder.
-  root "home#index"
+  root "posts#index"
 end

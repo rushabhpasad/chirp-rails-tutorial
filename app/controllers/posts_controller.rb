@@ -1,0 +1,34 @@
+class PostsController < ApplicationController
+  allow_unauthenticated_access only: :index
+  before_action :set_post, only: :destroy
+
+  def index
+    @post  = Post.new                              # for the composer form
+    @posts = Post.recent.with_author.limit(50)
+  end
+
+  def create
+    @post = Current.user.posts.build(post_params)
+    if @post.save
+      redirect_to root_path, notice: "Posted."
+    else
+      @posts = Post.recent.with_author.limit(50)
+      render "posts/index", status: :unprocessable_entity
+    end
+  end
+
+  def destroy
+    @post.destroy
+    redirect_to root_path, notice: "Post deleted.", status: :see_other
+  end
+
+  private
+
+  def set_post
+    @post = Current.user.posts.find(params[:id])   # scopes the lookup — can't delete others' posts
+  end
+
+  def post_params
+    params.require(:post).permit(:body)
+  end
+end

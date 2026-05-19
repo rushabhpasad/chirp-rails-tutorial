@@ -17,8 +17,7 @@ class UsersController < ApplicationController
   end
 
   def show
-    # @user comes from set_user_from_username.
-    # Phase 2 will load @user.posts here.
+    @posts = @user.posts.recent.limit(50)
   end
 
   def edit

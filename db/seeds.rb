@@ -1,9 +1,43 @@
-# This file should ensure the existence of records required to run the application in every environment (production,
-# development, test). The code here should be idempotent so that it can be executed at any point in every environment.
-# The data can then be loaded with the bin/rails db:seed command (or created alongside the database with db:setup).
+# Idempotent seeds — safe to re-run.
 #
-# Example:
-#
-#   ["Action", "Comedy", "Drama", "Horror"].each do |genre_name|
-#     MovieGenre.find_or_create_by!(name: genre_name)
-#   end
+# Creates 3 sample users and a handful of posts so the dev timeline isn't empty.
+# Sign in to any of them with password "secret123".
+
+USERS = [
+  { username: "ada",    email_address: "ada@example.com",    bio: "First programmer. Counting cards." },
+  { username: "linus",  email_address: "linus@example.com",  bio: "Just for fun." },
+  { username: "grace",  email_address: "grace@example.com",  bio: "Mother of COBOL. Nanoseconds in hand." }
+].freeze
+
+POSTS = {
+  "ada"   => [
+    "Just sketched out the Analytical Engine. Anyone want to review?",
+    "Ordered more punch cards. They never seem to last."
+  ],
+  "linus" => [
+    "Pushed v0.01. It boots.",
+    "Filesystem: not pretty, but it works."
+  ],
+  "grace" => [
+    "A nanosecond is a foot of wire. Carry one around as a reminder.",
+    "If you have a good idea, do it. It's easier to apologize than ask permission."
+  ]
+}.freeze
+
+USERS.each do |attrs|
+  User.find_or_create_by!(username: attrs[:username]) do |u|
+    u.email_address         = attrs[:email_address]
+    u.bio                   = attrs[:bio]
+    u.password              = "secret123"
+    u.password_confirmation = "secret123"
+  end
+end
+
+POSTS.each do |username, bodies|
+  user = User.find_by!(username: username)
+  bodies.each do |body|
+    user.posts.find_or_create_by!(body: body)
+  end
+end
+
+puts "Seeded #{User.count} users and #{Post.count} posts."

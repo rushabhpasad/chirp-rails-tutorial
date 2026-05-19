@@ -1,0 +1,27 @@
+<% content_for :title, "Timeline · Chirp" %>
+
+<div class="mx-auto w-full md:w-2/3 max-w-2xl space-y-6">
+  <% if authenticated? %>
+    <%= render "form", post: @post %>
+  <% else %>
+    <div class="rounded-lg border border-dashed border-gray-300 bg-white p-6 text-center text-gray-600">
+      <p class="font-medium">Want to join the conversation?</p>
+      <p class="mt-1 text-sm">
+        <%= link_to "Sign up", sign_up_path, class: "text-blue-600 underline hover:no-underline" %>
+        or
+        <%= link_to "sign in", new_session_path, class: "text-blue-600 underline hover:no-underline" %>
+        to post.
+      </p>
+    </div>
+  <% end %>
+
+  <section class="space-y-3">
+    <h2 class="text-lg font-semibold text-gray-700">Latest posts</h2>
+
+    <% if @posts.any? %>
+      <%= render @posts %>
+    <% else %>
+      <p class="text-gray-500 italic">No posts yet. Be the first.</p>
+    <% end %>
+  </section>
+</div>
