@@ -4,7 +4,7 @@ This is a reading guide, not API docs. Follow the sections in order. Each sectio
 
 The goal: by the time you've read all 8 sections, you'll be able to read any Rails codebase without getting lost.
 
-> **Status:** Sections 1 and 2 are written. Sections 3–8 are skeletons today and will grow as the app grows (Phase 1 fills Section 3 & 4, Phase 2 fills 5 & 6, etc.).
+> **Status:** Sections 1, 2, 4, 6, and 7 are written (Phases 0–1 done). Sections 3 (models), 5 (views/Hotwire), and 8 (console) get filled in over the next phases.
 
 ---
 
@@ -313,15 +313,115 @@ To be filled in after we create the `User` and `Post` models. Will cover:
 
 ---
 
-## 4. Controllers, sessions, strong params — *(Phase 1)*
+## 4. Controllers, sessions, strong params
 
-To be filled in after we run `bin/rails generate authentication`. Will cover:
+Controllers are the layer between routes and models/views. Each public method on a controller is an **action** — the router maps a URL to an action.
 
-- `before_action` filters
-- `params.require(...).permit(...)` strong parameters
-- Sessions and how the generated `Authentication` concern stores who's logged in
-- Common patterns: `current_user`, `authenticate_user!`
-- Status codes, redirects, and `render`
+### 4.1 The base class & inheritance
+
+Every controller in the app extends `ApplicationController`, which itself extends `ActionController::Base`. That gives you method lookup like this:
+
+```
+UsersController (your code)
+   └─ < ApplicationController (also yours)
+         └─ < ActionController::Base (Rails)
+```
+
+`app/controllers/application_controller.rb:1-8` — anything declared here is inherited by every controller. Our base class includes the `Authentication` concern (line 2), which forces every action to require authentication unless explicitly opted out.
+
+### 4.2 Concerns — modules with class-level helpers
+
+`app/controllers/concerns/authentication.rb:1-52` is a textbook example of an `ActiveSupport::Concern`. Three things to notice:
+
+- `extend ActiveSupport::Concern` (line 2) — lets the module define `included do` and `class_methods do` blocks.
+- `included do` (line 4) — code that runs in the *class* that includes the concern. Here it adds a `before_action :require_authentication` filter app-wide.
+- `class_methods do` (line 9) — methods that become *class methods* on the includer. That's why `UsersController.allow_unauthenticated_access` works.
+
+`app/controllers/users_controller.rb:2` uses that class method to opt out:
+
+```ruby
+allow_unauthenticated_access only: %i[ new create show ]
+```
+
+Translation: "for the `new`, `create`, and `show` actions, skip the require-authentication filter." Everything else (`edit`, `update`) still requires a logged-in user.
+
+### 4.3 `before_action` filters
+
+`before_action` registers a method to run before each action (optionally filtered by `:only` / `:except`). Two examples:
+
+- `app/controllers/users_controller.rb:3` — `before_action :set_user_from_username, only: :show` — loads `@user` before the `show` action runs.
+- The generated `Authentication#require_authentication` runs before every action unless skipped.
+
+If a `before_action` calls `redirect_to` or `render`, the action itself is skipped — that's how auth-required redirects work. See `app/controllers/concerns/authentication.rb:32-35` for `request_authentication` which redirects to `new_session_path`.
+
+### 4.4 Strong parameters
+
+Rails refuses to let you mass-assign attributes from untrusted user input. You must explicitly whitelist them via `params.require(:user).permit(:username, :bio, …)`. The contract is:
+
+- `params.require(:user)` — the request *must* have a `user` key, or 400 with `ParameterMissing`.
+- `.permit(:username, :bio)` — only these two keys survive; anything else (like `:admin = true`) gets stripped.
+
+See `app/controllers/users_controller.rb:42-48` for both flavors:
+
+```ruby
+def sign_up_params
+  params.require(:user).permit(:email_address, :username, :password, :password_confirmation, :bio)
+end
+
+def settings_params
+  params.require(:user).permit(:username, :bio)
+end
+```
+
+`settings_params` deliberately omits `:email_address` and `:password` — settings shouldn't change those. The whitelist is a security boundary.
+
+### 4.5 The session model
+
+Rails 8's built-in auth doesn't use the in-memory `session` cookie hash for user identity — it uses a database-backed `Session` record (`app/models/session.rb`) with the session's ID stored in a signed cookie. Trace it:
+
+1. `start_new_session_for(user)` (`app/controllers/concerns/authentication.rb:41-46`) creates a `Session` row and writes its ID into `cookies.signed.permanent[:session_id]`.
+2. On every subsequent request, `resume_session` (line 24) reads that cookie and loads the matching `Session`.
+3. `Current.session ||= …` stores it in `Current` — an `ActiveSupport::CurrentAttributes` thread-local. `Current.user` then delegates to `session.user` (see `app/models/current.rb:3`).
+
+Why DB-backed? You can revoke a session by deleting the row. Signing out (`terminate_session`, line 48) destroys the row + deletes the cookie.
+
+### 4.6 `redirect_to` vs. `render`
+
+Two outcomes for any action:
+
+| Verb | What it does | When to use |
+| --- | --- | --- |
+| `redirect_to path` | Sends a 302/303; browser does a fresh GET | After a successful POST/PATCH/DELETE (Post-Redirect-Get pattern) |
+| `render :view` | Renders a template inline | When you want to re-show a form with errors |
+
+`app/controllers/users_controller.rb:11-17` is the canonical pattern:
+
+```ruby
+if @user.save
+  start_new_session_for @user
+  redirect_to root_path, notice: "Welcome to Chirp, @#{@user.username}!"
+else
+  render :new, status: :unprocessable_entity
+end
+```
+
+The `status: :unprocessable_entity` (422) on the failure path is important for Hotwire / Turbo — it tells Turbo to re-render the form with the validation errors instead of treating the response as a successful navigation.
+
+### 4.7 Flash
+
+`redirect_to` accepts `notice:` / `alert:` shortcuts. The values are stored in a special `flash` hash that survives exactly one redirect, then evaporates. Our layout renders the flash via `app/views/shared/_flash.html.erb`, then it's gone on the next page load.
+
+### 4.8 Rate limiting
+
+`app/controllers/sessions_controller.rb:3` shows a Rails 8 nicety:
+
+```ruby
+rate_limit to: 10, within: 3.minutes, only: :create, with: -> { redirect_to new_session_path, alert: "Try again later." }
+```
+
+10 sign-in attempts per IP per 3 minutes, then redirect with an error. Uses the `Rails.cache` backend (Solid Cache in our app). Zero config beyond this one line.
+
+---
 
 ---
 
@@ -337,25 +437,177 @@ To be filled in after we add the `_post.html.erb` partial. Will cover:
 
 ---
 
-## 6. Migrations & the schema — *(Phase 1)*
+## 6. Migrations & the schema
 
-To be filled in. Will cover:
+A migration is a versioned, reversible change to the database schema. Every change to your database — new column, new table, new index — ships as a migration file. Two reasons for this:
 
-- What `db/schema.rb` is vs. what migrations are
-- Generating a migration (`bin/rails generate migration AddUsernameToUsers username:string`)
-- `bin/rails db:migrate`, `db:rollback`, `db:reset`
-- Adding/removing columns, indexes, foreign keys
+1. **Reproducibility.** Anyone cloning the repo can run `bin/rails db:migrate` and get the exact same schema.
+2. **Reversibility.** Migrations declare the change; Rails figures out how to undo it.
+
+### 6.1 The migration file
+
+Open `db/migrate/20260519122241_add_username_and_bio_to_users.rb`. Note three things:
+
+1. **Filename starts with a timestamp.** That's the version. Migrations run in timestamp order, and a "schema version" pointer remembers the last one applied. You won't ever hand-edit this number.
+2. **Class name matches the filename.** `AddUsernameAndBioToUsers` ↔ `add_username_and_bio_to_users`. Rails enforces this.
+3. **One `change` method.** Inside, you describe the change in a forward-looking way:
+
+   ```ruby
+   add_column :users, :username, :string, null: false
+   add_column :users, :bio,      :text
+   add_index  :users, :username, unique: true
+   ```
+
+   Rails knows how to invert each of these — `bin/rails db:rollback` will run `remove_column` / `remove_index`.
+
+For more complex migrations where reversal isn't obvious, you write `def up` and `def down` separately.
+
+### 6.2 Common migration operations
+
+| Operation | Example |
+| --- | --- |
+| Create a table | `create_table :posts do |t| ; t.text :body ; t.timestamps ; end` |
+| Add a column | `add_column :users, :tagline, :string` |
+| Add an index | `add_index :users, :username, unique: true` |
+| Add a foreign key | `add_reference :posts, :user, null: false, foreign_key: true` |
+| Rename | `rename_column :users, :bio, :tagline` |
+| Drop | `remove_column :users, :bio` |
+
+`bin/rails generate migration AddTaglineToUsers tagline:string` generates the right file from the convention in the name. Use it when the change is one of the common patterns; write the migration by hand when it isn't.
+
+### 6.3 `db/schema.rb` — the canonical schema
+
+`db/schema.rb` is **generated** from the current state of your test database every time you migrate. **Do not edit it by hand** — it gets overwritten. Look at lines 13-35 of the current `db/schema.rb` to see the current shape of your DB. It's the single source of truth for "what does the schema look like right now."
+
+When a teammate pulls your code:
+
+```sh
+bin/rails db:prepare       # creates the DB (if missing) and runs any pending migrations
+```
+
+For a clean wipe-and-recreate:
+
+```sh
+bin/rails db:reset         # drops, creates, loads schema, runs seeds
+```
+
+Test DB sync (Rails handles this automatically most of the time, but you can force it):
+
+```sh
+bin/rails db:test:prepare
+```
+
+### 6.4 The lifecycle commands
+
+| Command | What it does |
+| --- | --- |
+| `bin/rails db:migrate` | Apply all pending migrations. Updates `schema.rb`. |
+| `bin/rails db:migrate:status` | Show which migrations are pending vs. applied. |
+| `bin/rails db:rollback` | Roll back the last migration. Add `STEP=3` to roll back three. |
+| `bin/rails db:setup` | Create the DB, load `schema.rb`, run seeds. (For brand-new clones.) |
+| `bin/rails db:reset` | Drop, then `db:setup`. (Dangerous in production.) |
 
 ---
 
-## 7. Tests — *(Phase 1)*
+---
 
-To be filled in. Will cover:
+## 7. Tests
 
-- Minitest structure (Rails' default)
-- Fixtures (`test/fixtures/`)
-- Where each test type lives (`test/models/`, `test/controllers/`, `test/system/`)
-- Running specific tests: `bin/rails test test/models/post_test.rb`
+Rails ships with **Minitest** as the default test framework. It's simpler than RSpec and reads like prose. We have 26 tests after Phase 1 — go look at them.
+
+### 7.1 Test file conventions
+
+| Directory | Base class | What goes here |
+| --- | --- | --- |
+| `test/models/` | `ActiveSupport::TestCase` | Validations, scopes, business logic on a model |
+| `test/controllers/` | `ActionDispatch::IntegrationTest` | Request → response, including the full middleware stack |
+| `test/system/` | `ApplicationSystemTestCase` | Browser-driven end-to-end tests (uses Capybara + Selenium) |
+| `test/mailers/` | `ActionMailer::TestCase` | Mailer rendering and delivery |
+
+Convention: `app/models/user.rb` → `test/models/user_test.rb`. Same for controllers, mailers, jobs.
+
+### 7.2 Anatomy of a model test
+
+`test/models/user_test.rb:1-65` — open it. Each test is declared with `test "human-readable name" do … end`. Three assertion patterns you'll see constantly:
+
+```ruby
+assert_equal "downcased@example.com", user.email_address    # == comparison
+assert_not user.valid?                                       # falsy
+assert_includes user.errors.attribute_names, :username       # collection membership
+```
+
+Lines 56-64 also show a **private helper** (`build_user`) — when several tests construct an almost-identical object, hoist a helper. Don't paste the same valid attributes everywhere.
+
+### 7.3 Anatomy of an integration test
+
+`test/controllers/users_controller_test.rb:1-72` — these tests boot the full Rails stack: routes, middleware, controller, view rendering. The verbs `get`, `post`, `patch`, `delete` simulate real HTTP requests:
+
+```ruby
+get sign_up_path                              # GET /sign_up
+post sign_up_path, params: { user: { … } }    # POST /sign_up with form data
+assert_response :success                       # 200 status
+assert_select "h1", "@alice"                  # h1 contains "@alice"
+assert_redirected_to root_path                # 302/303 → /
+follow_redirect!                              # follow it
+```
+
+Two more idioms worth knowing:
+
+```ruby
+# Assert that a block changes the result of some lambda
+assert_difference -> { User.count }, +1 do
+  post sign_up_path, params: { … }
+end
+
+# Assert that a block doesn't change it
+assert_no_difference -> { User.count } do
+  post sign_up_path, params: { user: { username: "x" } }   # invalid
+end
+```
+
+### 7.4 Fixtures
+
+`test/fixtures/users.yml` is sample data loaded into the test database before every test. Each top-level key is a fixture name:
+
+```yaml
+one:
+  email_address: one@example.com
+  username: alice
+  bio: First user.
+  password_digest: <%= password_digest %>
+```
+
+Access it in tests via `users(:one)` — that's what `setup { @alice = users(:one) }` in `users_controller_test.rb:4` does. The ERB at the top of `users.yml` lets you compute values (here, a real bcrypt hash so `User#authenticate` actually works).
+
+When you add columns with `null: false`, you must update fixtures or every test will fail with a NOT NULL violation.
+
+### 7.5 Signing in inside tests
+
+`test/test_helpers/session_test_helper.rb:1-19` (auto-generated by the auth generator) gives you `sign_in_as(user)`. It creates a real `Session` row and sets the session cookie. Use it in any integration test that needs an authenticated visitor — `users_controller_test.rb:66` does this for the settings update test.
+
+### 7.6 Running tests
+
+```sh
+bin/rails test                                     # everything (except system tests)
+bin/rails test test/models/user_test.rb            # one file
+bin/rails test test/models/user_test.rb:5          # one test, by line number
+bin/rails test:system                              # browser tests (slow; opt-in)
+bin/rails test:db                                  # tests that touch the DB
+```
+
+The test suite is parallelized by default — `test/test_helper.rb:9` (`parallelize(workers: :number_of_processors)`) spawns one worker process per CPU core, each with its own SQLite DB.
+
+### 7.7 What you should write tests for
+
+| Layer | Test what |
+| --- | --- |
+| Model | Validations, scopes, callbacks, business methods. Cheap to write, cheap to run, catch most bugs. |
+| Controller | Routing wiring (status codes, redirects), auth gates (logged-out gets 302), strong params behavior. |
+| System | The handful of end-to-end flows you'd be sad to break: sign-up, post, follow. Slow — don't write 50 of these. |
+
+**Don't test Rails itself.** No need to assert that `has_many :posts` actually loads posts — Rails has those tests. Test *your* behavior on top of Rails.
+
+---
 
 ---
 
