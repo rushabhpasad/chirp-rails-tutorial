@@ -4,7 +4,7 @@ This is a reading guide, not API docs. Follow the sections in order. Each sectio
 
 The goal: by the time you've read all 8 sections, you'll be able to read any Rails codebase without getting lost.
 
-> **Status:** Sections 1, 2, 4, 6, and 7 are written (Phases 0–1 done). Sections 3 (models), 5 (views/Hotwire), and 8 (console) get filled in over the next phases.
+> **Status:** Sections 1–4 and 6–8 are written (Phases 0–2 done). Section 5 (views, partials, Hotwire) lands with Phase 6.
 
 ---
 
@@ -299,17 +299,161 @@ You'll trace exactly this in Phase 2. For now, just internalize the **router →
 
 ---
 
-## 3. Models & ActiveRecord — *(Phase 2)*
+## 3. Models & ActiveRecord
 
-To be filled in after we create the `User` and `Post` models. Will cover:
+A model is a Ruby class that represents one row in a database table. The class **inherits** from `ApplicationRecord`, which inherits from `ActiveRecord::Base` — that's where all the magic (queries, validations, callbacks, associations) lives.
 
-- Conventions: table names, primary keys, timestamps
-- `belongs_to`, `has_many`, `has_many :through`
-- Validations
-- Scopes (named queries)
-- Callbacks
-- Polymorphic associations (the `Like` model)
-- Self-referential associations (the `Follow` model)
+`app/models/application_record.rb` is the project-level base class. Anything you add there is inherited by every model.
+
+### 3.1 Naming conventions (do not fight these)
+
+| You write | Rails assumes |
+| --- | --- |
+| `class Post < ApplicationRecord` | Table is `posts` (lowercase, plural) |
+| Table has `id` column | Primary key (auto-incrementing integer) |
+| Table has `created_at`, `updated_at` | Maintained automatically on save |
+| `belongs_to :user` on Post | Foreign key is `user_id` |
+| `has_many :posts` on User | Reverse lookup uses `posts.user_id = users.id` |
+
+If you can live with the conventions, your code is one-liners. If you can't (rare), there's a `self.table_name = …` / `foreign_key: :author_id` escape hatch.
+
+### 3.2 Associations
+
+Open `app/models/post.rb` and `app/models/user.rb`. We've used three so far:
+
+```ruby
+# app/models/post.rb
+belongs_to :user                    # this row points UP at one user
+
+# app/models/user.rb
+has_many :sessions, dependent: :destroy
+has_many :posts,    dependent: :destroy
+```
+
+`dependent: :destroy` means "when a user is deleted, delete their sessions and posts too." Without it, you'd get orphaned rows or a foreign-key violation. The Post model test at `test/models/post_test.rb:43-50` verifies this.
+
+What you get from these associations:
+
+```ruby
+user.posts            # AR::Relation — chainable, not yet executed
+user.posts.create!(body: "Hi")     # creates with user_id pre-set
+user.posts.count                   # SELECT COUNT(*)
+post.user                          # loads the parent user
+```
+
+We'll add more in later phases:
+
+- `has_many :through` — Phase 3 (`User.following`)
+- Polymorphic `belongs_to` — Phase 4 (`Like.likeable`)
+- Self-referential — Phase 3 (`Follow.follower` / `Follow.followed`)
+
+### 3.3 Validations
+
+Validations live on the model, not the controller — they're the contract for "is this row allowed to be saved." See `app/models/post.rb:8`:
+
+```ruby
+validates :body, presence: true, length: { maximum: MAX_BODY_LENGTH }
+```
+
+Lots of built-in validators: `presence`, `length`, `numericality`, `format`, `uniqueness`, `inclusion`, `confirmation`. You can also write custom ones:
+
+```ruby
+validate :no_self_follow
+
+private
+def no_self_follow
+  errors.add(:followed_id, "can't follow yourself") if follower_id == followed_id
+end
+```
+
+`save` returns true/false based on validation. `save!` raises. `valid?` runs validations without saving (useful in tests; you'll see this in `test/models/post_test.rb`).
+
+### 3.4 Scopes — named queries
+
+A scope is a class-level method that returns a chainable `ActiveRecord::Relation`. See `app/models/post.rb:10-12`:
+
+```ruby
+scope :recent,      -> { order(created_at: :desc) }
+scope :from_users,  ->(user_ids) { where(user_id: user_ids) }
+scope :with_author, -> { includes(:user) }
+```
+
+Then in the controller (`app/controllers/posts_controller.rb:6`):
+
+```ruby
+@posts = Post.recent.with_author.limit(50)
+```
+
+Scopes can be chained because each returns a relation. The SQL doesn't run until you iterate (`.each`, `.to_a`) or take a finalizer (`.count`, `.first`, `.pluck`).
+
+You could write `recent` as a plain class method — `def self.recent; order(...); end`. Scopes are syntactic sugar; the convention is "use `scope` when it's a simple lambda returning a relation."
+
+### 3.5 The `normalizes` API
+
+Rails 8 added `normalizes`, used in both our models. It runs a lambda on the attribute before validation/save:
+
+```ruby
+# app/models/user.rb:6
+normalizes :email_address, with: ->(e) { e.strip.downcase }
+
+# app/models/post.rb:6
+normalizes :body, with: ->(b) { b.to_s.strip }
+```
+
+This means `User.new(email_address: " ADA@example.com ").email_address == "ada@example.com"` — no manual `.strip.downcase` on every read. It's the right place for input cleanup that the model owns.
+
+### 3.6 The query interface (the part you'll use daily)
+
+| Code | SQL it generates |
+| --- | --- |
+| `Post.all` | `SELECT * FROM posts` |
+| `Post.find(1)` | `WHERE id = 1` — raises if missing |
+| `Post.find_by(body: "hi")` | `WHERE body = 'hi' LIMIT 1` — returns `nil` if missing |
+| `Post.find_by!(...)` | Same, but raises `RecordNotFound` |
+| `Post.where(user: alice)` | `WHERE user_id = ?` |
+| `Post.where("created_at > ?", 1.day.ago)` | parameterized |
+| `Post.order(created_at: :desc)` | `ORDER BY` |
+| `Post.limit(10).offset(20)` | `LIMIT 10 OFFSET 20` |
+| `Post.pluck(:body)` | `SELECT body` — returns plain array, not model objects |
+| `Post.count` | `SELECT COUNT(*)` |
+| `Post.exists?` | `SELECT 1 … LIMIT 1` |
+| `Post.includes(:user)` | Eager-loads users (avoids N+1) |
+
+**The N+1 trap.** If you render a list of posts and each `_post` partial reads `post.user.username`, Rails will issue one SELECT per post unless you `.includes(:user)` upfront. We do this via `with_author` (a scope wrapping `includes`). The Rails server log will show "(1 query, 1 cached)" instead of "(50 queries)" — keep an eye on it.
+
+### 3.7 Creating, updating, deleting
+
+```ruby
+post = Post.new(body: "Hi")        # not saved yet
+post.save                          # returns true/false
+post.save!                         # raises on validation failure
+
+Post.create(user: alice, body: "Hi")     # new + save
+Post.create!(user: alice, body: "Hi")    # new + save! (raises on failure)
+
+post.update(body: "Edited")        # assign + save
+post.update!(body: "Edited")       # raises on failure
+
+post.destroy                       # delete + fire callbacks
+post.delete                        # raw DELETE — skips callbacks; use sparingly
+```
+
+### 3.8 Try it in the console
+
+Open a Rails console (`bin/rails console`) and play:
+
+```ruby
+User.count                                   # SELECT COUNT(*) FROM users
+User.find_by(username: "ada")                # one user (or nil)
+ada = User.find_by!(username: "ada")
+ada.posts.count
+ada.posts.recent.first.body
+Post.recent.with_author.limit(3).map { |p| "#{p.user.username}: #{p.body}" }
+```
+
+The console is the fastest way to internalize the query API. See Section 8.
+
+---
 
 ---
 
@@ -611,15 +755,114 @@ The test suite is parallelized by default — `test/test_helper.rb:9` (`parallel
 
 ---
 
-## 8. The console, runner, and other tools — *(Phase 2)*
+## 8. The console, runner, and other tools
 
-To be filled in. Will cover:
+These are the tools you'll reach for daily. Spend ten minutes in `bin/rails console` and you'll know more about your app than you'd learn reading code for an hour.
 
-- `bin/rails console` — load your app into IRB; play with models live
-- `bin/rails runner` — run a one-off Ruby script with the app loaded
-- `bin/rails routes -g posts` — filter routes by name
-- The `web-console` gem — debug REPL on error pages
-- `brakeman`, `bundler-audit`, `rubocop-rails-omakase` — the security/lint suite Rails ships with by default
+### 8.1 `bin/rails console` — the REPL with your app loaded
+
+```sh
+bin/rails console
+```
+
+Opens IRB with your full Rails app booted — every model and helper is accessible. Try:
+
+```ruby
+User.count
+ada = User.find_by!(username: "ada")
+ada.posts.recent.limit(3).pluck(:body)
+
+# Build something without saving:
+p = Post.new(user: ada, body: "")
+p.valid?              # => false
+p.errors.full_messages
+```
+
+**Sandbox mode** — rolls back every change you make when you `exit`:
+
+```sh
+bin/rails console --sandbox
+```
+
+Use this when poking at production-shaped data. Open a console with `--sandbox`, mutate happily, exit, and the DB is back where it started.
+
+The console reloads on file changes in dev (Rails uses Spring/Bootsnap caching). If something seems stale, `reload!` re-loads your app code into the running console.
+
+### 8.2 `bin/rails runner` — one-off scripts
+
+When you want to run a Ruby snippet with the app loaded but without an interactive prompt:
+
+```sh
+bin/rails runner 'puts User.count'
+bin/rails runner script/backfill_usernames.rb
+```
+
+Cron jobs / periodic scripts use `runner`. So do one-shot data fixups.
+
+### 8.3 `bin/rails routes` — the URL table
+
+```sh
+bin/rails routes              # everything
+bin/rails routes -g posts     # filter by name/path containing "posts"
+bin/rails routes -E           # expanded view; useful for complex constraints
+```
+
+Output columns: prefix (route helper name, append `_path` or `_url`), HTTP verb, URL pattern, controller#action. `posts` in the prefix column means there's a `posts_path` helper you can use in views and controllers.
+
+When a route helper feels missing or wrong, `bin/rails routes -g <thing>` is faster than reading `config/routes.rb`.
+
+### 8.4 `bin/rails db:*` — database tasks
+
+We covered these in Section 6, but the most-used ones:
+
+```sh
+bin/rails db:migrate              # apply pending migrations
+bin/rails db:migrate:status       # what's applied vs. pending
+bin/rails db:rollback             # undo last migration
+bin/rails db:seed                 # run db/seeds.rb
+bin/rails db:reset                # drop + create + load schema + seed
+bin/rails db:prepare              # create-if-missing + migrate (safe default)
+```
+
+### 8.5 `web-console` — REPL on error pages
+
+When the app raises in development, Rails renders an error page. Scroll to the bottom — there's an interactive Ruby prompt scoped to the failure point. You can inspect `params`, the local variables, `request`, anything. It's invaluable for debugging.
+
+Look for `gem "web-console"` in `Gemfile:61`. It's a dev-only dependency.
+
+### 8.6 Security & lint helpers (Rails 8 default suite)
+
+Rails 8 ships these in `Gemfile:46-56`. Run each periodically:
+
+```sh
+bin/brakeman               # static security scanner (SQL injection, XSS, etc.)
+bin/bundler-audit          # checks gems against the known-CVE database
+bin/rubocop                # style + minor correctness; uses rails-omakase ruleset
+```
+
+CI should run all three on every PR. Locally, run them before pushing.
+
+### 8.7 Useful console one-liners
+
+```ruby
+# Show every callback on a model
+Post.send(:_validation_callbacks).map(&:filter)
+
+# Find the slow query offenders
+ActiveRecord::Base.logger = Logger.new(STDOUT)
+Post.recent.with_author.limit(10).to_a    # logs the SQL inline
+
+# Dump every route helper with its path
+Rails.application.routes.named_routes.helpers.first(10)
+
+# Where is a method defined?
+ada.method(:posts).source_location
+# => ["/.../activerecord-8.1.3/lib/active_record/.../collection_association.rb", 123]
+```
+
+That last one — `source_location` — is the killer feature. Any time you're staring at a Rails method and wondering where it lives, `obj.method(:name).source_location` will tell you the exact file and line.
+
+---
 
 ---
 
