@@ -1,0 +1,27 @@
+<% content_for :title, "Chirp" %>
+
+<div class="mx-auto w-full md:w-2/3 text-center">
+  <h1 class="text-5xl font-bold tracking-tight">Welcome to Chirp 🐦</h1>
+  <p class="mt-4 text-lg text-gray-600">
+    A tiny, learn-by-reading clone of Twitter built with Rails 8.
+  </p>
+
+  <p class="mt-8 text-gray-700">
+    Phase 1 only ships sign-up, profiles, and settings.
+    The timeline lands in Phase 2.
+  </p>
+
+  <div class="mt-10 flex justify-center gap-4">
+    <% if authenticated? %>
+      <%= link_to "Your profile", profile_path(username: Current.user.username),
+            class: "rounded-md px-5 py-2.5 bg-blue-600 text-white font-medium hover:bg-blue-500" %>
+      <%= link_to "Settings", settings_path,
+            class: "rounded-md px-5 py-2.5 border border-gray-300 text-gray-700 font-medium hover:bg-gray-50" %>
+    <% else %>
+      <%= link_to "Sign up", sign_up_path,
+            class: "rounded-md px-5 py-2.5 bg-blue-600 text-white font-medium hover:bg-blue-500" %>
+      <%= link_to "Sign in", new_session_path,
+            class: "rounded-md px-5 py-2.5 border border-gray-300 text-gray-700 font-medium hover:bg-gray-50" %>
+    <% end %>
+  </div>
+</div>
