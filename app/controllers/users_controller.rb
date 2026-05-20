@@ -44,6 +44,6 @@ class UsersController < ApplicationController
   end
 
   def settings_params
-    params.require(:user).permit(:username, :bio)
+    params.require(:user).permit(:username, :bio, :avatar)
   end
 end

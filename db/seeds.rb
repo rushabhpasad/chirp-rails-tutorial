@@ -11,16 +11,16 @@ USERS = [
 
 POSTS = {
   "ada"   => [
-    "Just sketched out the Analytical Engine. Anyone want to review?",
-    "Ordered more punch cards. They never seem to last."
+    "Just sketched out the Analytical Engine. Anyone want to review? #computing #history",
+    "Ordered more punch cards. They never seem to last. #cards"
   ],
   "linus" => [
-    "Pushed v0.01. It boots.",
-    "Filesystem: not pretty, but it works."
+    "Pushed v0.01. It boots. #linux",
+    "Filesystem: not pretty, but it works. #linux #ext"
   ],
   "grace" => [
-    "A nanosecond is a foot of wire. Carry one around as a reminder.",
-    "If you have a good idea, do it. It's easier to apologize than ask permission."
+    "A nanosecond is a foot of wire. Carry one around as a reminder. #teaching",
+    "If you have a good idea, do it. Easier to apologize than ask permission. #wisdom"
   ]
 }.freeze
 
@@ -59,8 +59,8 @@ ada   = User.find_by!(username: "ada")
 linus = User.find_by!(username: "linus")
 grace = User.find_by!(username: "grace")
 
-linus_first   = linus.posts.find_by!(body: "Pushed v0.01. It boots.")
-ada_first     = ada.posts.find_by!(body: "Just sketched out the Analytical Engine. Anyone want to review?")
+linus_first   = linus.posts.find_by!(body: "Pushed v0.01. It boots. #linux")
+ada_first     = ada.posts.find_by!(body: "Just sketched out the Analytical Engine. Anyone want to review? #computing #history")
 
 # Comments (idempotent via find_or_create_by)
 ada_comment = linus_first.comments.find_or_create_by!(user: ada, body: "Ship it 🚢")
@@ -72,5 +72,15 @@ grace.likes.find_or_create_by!(likeable: ada_first)
 ada.likes.find_or_create_by!(likeable: linus_first)
 linus.likes.find_or_create_by!(likeable: ada_comment)   # like on a comment, not a post
 
+# Attach a sample avatar to ada so the UI demos the variant pipeline.
+# (re-uses the stock Rails icon ships in public/icon.png — pure dev convenience)
+unless ada.avatar.attached?
+  ada.avatar.attach(
+    io:           File.open(Rails.root.join("public/icon.png")),
+    filename:     "ada.png",
+    content_type: "image/png"
+  )
+end
+
 puts "Seeded #{User.count} users, #{Post.count} posts, #{Follow.count} follows, " \
-     "#{Comment.count} comments, #{Like.count} likes."
+     "#{Comment.count} comments, #{Like.count} likes, #{Hashtag.count} hashtags."

@@ -47,4 +47,30 @@ class PostTest < ActiveSupport::TestCase
       user.destroy
     end
   end
+
+  # --- Hashtag parser callback ---
+
+  test "after_create_commit parses #hashtags out of body" do
+    post = @alice.posts.create!(body: "Loving #Ruby and #Rails 8 #rails")
+    assert_equal %w[ rails ruby ], post.hashtags.pluck(:name).sort
+  end
+
+  test "existing hashtag is reused, not duplicated" do
+    Hashtag.create!(name: "ruby")
+    assert_no_difference -> { Hashtag.count } do
+      @alice.posts.create!(body: "Another #ruby post")
+    end
+  end
+
+  test "body without hashtags creates none" do
+    assert_no_difference -> { Hashtag.count } do
+      @alice.posts.create!(body: "Nothing tagged here.")
+    end
+  end
+
+  test "non-hashtag # patterns are not picked up" do
+    # mid-word # (like c#) should not match.
+    post = @alice.posts.create!(body: "I program in c#sharp languages")
+    assert_empty post.hashtags
+  end
 end

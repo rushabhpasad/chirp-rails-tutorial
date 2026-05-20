@@ -30,6 +30,9 @@ Rails.application.routes.draw do
     resource :follow, only: [:create, :destroy]
   end
 
+  # --- Hashtag pages ---
+  get "/tags/:name", to: "hashtags#show", as: :hashtag, constraints: { name: /[A-Za-z0-9_]+/ }
+
   # --- Health check (used by load balancers) ---
   get "up" => "rails/health#show", as: :rails_health_check
 

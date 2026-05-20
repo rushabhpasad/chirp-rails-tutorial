@@ -1,0 +1,7 @@
+alices_hello_in_computing:
+  post: alices_hello
+  hashtag: computing
+
+bobs_post_in_linux:
+  post: bobs_post
+  hashtag: linux

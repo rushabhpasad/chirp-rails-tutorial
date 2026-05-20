@@ -26,9 +26,11 @@
 
         <div class="flex items-center gap-4 text-sm">
           <% if authenticated? %>
-            <%= link_to "@#{Current.user.username}",
-                  profile_path(username: Current.user.username),
-                  class: "font-medium text-gray-700 hover:text-blue-600" %>
+            <%= link_to profile_path(username: Current.user.username),
+                  class: "flex items-center gap-2 font-medium text-gray-700 hover:text-blue-600" do %>
+              <%= avatar_tag(Current.user, size: :thumb, css: "h-7 w-7 rounded-full object-cover") %>
+              <span>@<%= Current.user.username %></span>
+            <% end %>
             <%= link_to "Settings", settings_path,
                   class: "text-gray-600 hover:text-blue-600" %>
             <%= button_to "Sign out", session_path, method: :delete,

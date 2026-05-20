@@ -7,6 +7,16 @@
   <%= render "shared/errors", resource: @user %>
 
   <%= form_with model: @user, url: settings_path, method: :patch, class: "contents" do |form| %>
+    <div class="my-5 flex items-center gap-4">
+      <%= avatar_tag(@user, size: :medium, css: "h-20 w-20 rounded-full object-cover") %>
+      <div class="flex-1">
+        <%= form.label :avatar, class: "block font-medium mb-1" %>
+        <%= form.file_field :avatar, accept: User::AVATAR_CONTENT_TYPES.join(","),
+              class: "block text-sm" %>
+        <p class="mt-1 text-xs text-gray-500">PNG, JPEG, GIF, or WebP. Max <%= User::AVATAR_MAX_SIZE / 1.megabyte %> MB.</p>
+      </div>
+    </div>
+
     <div class="my-5">
       <%= form.label :username, class: "block font-medium mb-1" %>
       <%= form.text_field :username, required: true,

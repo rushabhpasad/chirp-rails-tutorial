@@ -1,0 +1,18 @@
+<% content_for :title, "##{@hashtag.name} · Chirp" %>
+
+<div class="mx-auto w-full md:w-2/3 max-w-2xl space-y-6">
+  <header class="border-b border-gray-200 pb-4">
+    <h1 class="text-3xl font-bold">#<%= @hashtag.name %></h1>
+    <p class="mt-1 text-sm text-gray-500">
+      <%= pluralize(@posts.size, "post") %>
+    </p>
+  </header>
+
+  <section class="space-y-3">
+    <% if @posts.any? %>
+      <%= render @posts %>
+    <% else %>
+      <p class="text-gray-500 italic">No posts with this hashtag.</p>
+    <% end %>
+  </section>
+</div>

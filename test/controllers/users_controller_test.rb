@@ -68,4 +68,21 @@ class UsersControllerTest < ActionDispatch::IntegrationTest
     assert_redirected_to settings_path
     assert_equal "Updated bio.", @alice.reload.bio
   end
+
+  test "authenticated user can attach an avatar" do
+    sign_in_as @alice
+    file = fixture_file_upload("avatar.png", "image/png")
+    patch settings_path, params: { user: { username: @alice.username, avatar: file } }
+    assert_redirected_to settings_path
+    assert @alice.reload.avatar.attached?
+    assert_equal "avatar.png", @alice.avatar.filename.to_s
+  end
+
+  test "rejects avatar with disallowed content type" do
+    sign_in_as @alice
+    txt = fixture_file_upload("not_an_image.txt", "text/plain")
+    patch settings_path, params: { user: { username: @alice.username, avatar: txt } }
+    assert_response :unprocessable_entity
+    assert_not @alice.reload.avatar.attached?
+  end
 end

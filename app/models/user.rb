@@ -1,11 +1,21 @@
 class User < ApplicationRecord
   USERNAME_FORMAT = /\A[a-z0-9_]{3,20}\z/i.freeze
 
+  AVATAR_CONTENT_TYPES = %w[ image/png image/jpeg image/gif image/webp ].freeze
+  AVATAR_MAX_SIZE      = 5.megabytes
+
   has_secure_password
   has_many :sessions, dependent: :destroy
   has_many :posts,    dependent: :destroy
   has_many :comments, dependent: :destroy
   has_many :likes,    dependent: :destroy
+
+  has_one_attached :avatar do |attachable|
+    attachable.variant :thumb,  resize_to_fill: [64,  64]
+    attachable.variant :medium, resize_to_fill: [160, 160]
+  end
+
+  validate :avatar_must_be_a_supported_image
 
   # --- Follow graph (self-referential through `follows`) ---
 
@@ -59,5 +69,22 @@ class User < ApplicationRecord
   # IDs that should appear in this user's timeline: people they follow + themselves.
   def timeline_user_ids
     following.ids + [id]
+  end
+
+  private
+
+  def avatar_must_be_a_supported_image
+    return unless avatar.attached?
+
+    unless avatar.blob.content_type.in?(AVATAR_CONTENT_TYPES)
+      errors.add(:avatar, "must be a PNG, JPEG, GIF, or WebP image")
+      avatar.detach   # drop the in-memory attachment so the failed save doesn't dangle
+      return
+    end
+
+    if avatar.blob.byte_size > AVATAR_MAX_SIZE
+      errors.add(:avatar, "must be under #{AVATAR_MAX_SIZE / 1.megabyte} MB")
+      avatar.detach
+    end
   end
 end
