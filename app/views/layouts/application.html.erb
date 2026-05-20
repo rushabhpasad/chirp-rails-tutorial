@@ -19,34 +19,37 @@
     <%= javascript_importmap_tags %>
   </head>
 
-  <body class="bg-gray-50 text-gray-900">
-    <header class="border-b border-gray-200 bg-white">
-      <nav class="container mx-auto flex items-center justify-between px-5 py-4">
-        <%= link_to "🐦 Chirp", root_path, class: "text-xl font-bold tracking-tight" %>
+  <body class="bg-gray-50 text-gray-900 antialiased">
+    <header class="sticky top-0 z-10 border-b border-gray-200 bg-white/80 backdrop-blur">
+      <nav class="container mx-auto flex items-center justify-between px-5 py-3">
+        <%= link_to root_path, class: "flex items-center gap-2 text-xl font-bold tracking-tight" do %>
+          <span aria-hidden="true">🐦</span>
+          <span class="bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">Chirp</span>
+        <% end %>
 
-        <div class="flex items-center gap-4 text-sm">
+        <div class="flex items-center gap-3 text-sm">
           <% if authenticated? %>
             <%= link_to profile_path(username: Current.user.username),
                   class: "flex items-center gap-2 font-medium text-gray-700 hover:text-blue-600" do %>
-              <%= avatar_tag(Current.user, size: :thumb, css: "h-7 w-7 rounded-full object-cover") %>
-              <span>@<%= Current.user.username %></span>
+              <%= avatar_tag(Current.user, size: :thumb, css: "h-7 w-7 rounded-full object-cover ring-2 ring-white") %>
+              <span class="hidden sm:inline">@<%= Current.user.username %></span>
             <% end %>
             <%= link_to "Settings", settings_path,
-                  class: "text-gray-600 hover:text-blue-600" %>
+                  class: "hidden sm:inline text-gray-600 hover:text-blue-600" %>
             <%= button_to "Sign out", session_path, method: :delete,
                   form: { data: { turbo_confirm: "Sign out?" } },
-                  class: "rounded-md px-3 py-1.5 border border-gray-300 hover:bg-gray-50" %>
+                  class: "rounded-md px-3 py-1.5 border border-gray-300 text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500" %>
           <% else %>
             <%= link_to "Sign in", new_session_path,
                   class: "text-gray-700 hover:text-blue-600" %>
             <%= link_to "Sign up", sign_up_path,
-                  class: "rounded-md px-3 py-1.5 bg-blue-600 text-white font-medium hover:bg-blue-500" %>
+                  class: "rounded-md px-3 py-1.5 bg-blue-600 text-white font-medium hover:bg-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2" %>
           <% end %>
         </div>
       </nav>
     </header>
 
-    <main class="container mx-auto mt-10 px-5">
+    <main class="container mx-auto mt-8 px-5 pb-16">
       <%= render "shared/flash" %>
       <%= yield %>
     </main>

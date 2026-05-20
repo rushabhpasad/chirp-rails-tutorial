@@ -1,24 +1,31 @@
 <%# Polymorphic like button. Works for any record that has_many :likes, as: :likeable. %>
 <%# Usage from a parent partial: render "likes/button", likeable: <Post or Comment instance> %>
+<%# %>
+<%# Wrapped in a turbo_frame_tag with a stable ID so Turbo intercepts the form %>
+<%# submission, follows the redirect, and swaps only this frame instead of doing a %>
+<%# full-page reload. The same ID must exist in the redirect target (it does — %>
+<%# this partial is reused across timeline, post show, profile). %>
 
-<% like_path = case likeable
-               when Post    then post_like_path(likeable)
-               when Comment then comment_like_path(likeable)
-               end %>
-<% count = likeable.likes.size %>
+<%= turbo_frame_tag "like_for_#{likeable.class.name.downcase}_#{likeable.id}" do %>
+  <% like_path = case likeable
+                 when Post    then post_like_path(likeable)
+                 when Comment then comment_like_path(likeable)
+                 end %>
+  <% count = likeable.likes.size %>
 
-<% if authenticated? %>
-  <% liked = Current.user.liked?(likeable) %>
-  <%= button_to like_path,
-        method: liked ? :delete : :post,
-        class: "inline-flex items-center gap-1 text-sm font-medium #{liked ? 'text-pink-600' : 'text-gray-500 hover:text-pink-600'}" do %>
-    <span aria-hidden="true"><%= liked ? "♥" : "♡" %></span>
-    <span><%= count %></span>
-    <span class="sr-only"><%= liked ? "Unlike" : "Like" %></span>
+  <% if authenticated? %>
+    <% liked = Current.user.liked?(likeable) %>
+    <%= button_to like_path,
+          method: liked ? :delete : :post,
+          class: "inline-flex items-center gap-1 text-sm font-medium transition #{liked ? 'text-pink-600' : 'text-gray-500 hover:text-pink-600'}" do %>
+      <span aria-hidden="true"><%= liked ? "♥" : "♡" %></span>
+      <span><%= count %></span>
+      <span class="sr-only"><%= liked ? "Unlike" : "Like" %></span>
+    <% end %>
+  <% else %>
+    <span class="inline-flex items-center gap-1 text-sm font-medium text-gray-400">
+      <span aria-hidden="true">♡</span>
+      <span><%= count %></span>
+    </span>
   <% end %>
-<% else %>
-  <span class="inline-flex items-center gap-1 text-sm font-medium text-gray-400">
-    <span aria-hidden="true">♡</span>
-    <span><%= count %></span>
-  </span>
 <% end %>
