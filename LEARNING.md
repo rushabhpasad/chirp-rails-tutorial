@@ -4,7 +4,7 @@ This is a reading guide, not API docs. Follow the sections in order. Each sectio
 
 The goal: by the time you've read all 8 sections, you'll be able to read any Rails codebase without getting lost.
 
-> **Status:** Sections 1–4 and 6–8 are written (Phases 0–4 done). Section 3 covers self-referential, `has_many :through`, and polymorphic associations. Section 5 (views, partials, Hotwire) lands with Phase 6.
+> **Status:** Sections 1–4 and 6–8 are written (Phases 0–5 done). Section 3 covers self-referential, `has_many :through`, polymorphic associations, callbacks, and ActiveStorage. Section 5 (views, partials, Hotwire) lands with Phase 6.
 
 ---
 
@@ -422,9 +422,45 @@ has_many :likes, as: :likeable, dependent: :destroy
 
 **When *not* to.** When each "type" has materially different behavior or columns. Then you really do want two models, and you're hiding the difference rather than removing it.
 
-#### Coming in later phases
+#### Callbacks — the Post hashtag parser
 
-- `after_create_commit` callback — Phase 5 (hashtag parsing on Post)
+Active Record fires callbacks around the save lifecycle: `before_validation`, `after_validation`, `before_save`, `before_create`, `after_create`, `after_save`, `after_commit`, `after_create_commit`, and a handful more. They let you hang behavior off model events without sprinkling it through every caller.
+
+`app/models/post.rb:24-31` uses the callback that's almost always the right default when you trigger side effects:
+
+```ruby
+after_create_commit :parse_hashtags
+
+private
+
+def parse_hashtags
+  names = body.to_s.scan(HASHTAG_REGEX).flatten.map(&:downcase).uniq
+  names.each do |name|
+    tag = Hashtag.find_or_create_by!(name: name)
+    post_hashtags.find_or_create_by!(hashtag: tag)
+  end
+end
+```
+
+**Why `after_create_commit` and not `after_create`?** `after_create` runs *inside* the surrounding DB transaction. If the transaction later rolls back (because of, say, a downstream validation in a parent), the row goes away but your callback already ran — and any rows it created in *other* tables are now orphans. `after_commit` (and its convenience cousin `after_create_commit`) runs after the transaction commits. The post is real before the callback sees it.
+
+**Idempotency matters.** Callbacks can re-fire (e.g., during re-saves, or if you `Post.find(id).touch`). `find_or_create_by!` + the unique compound index on `(post_id, hashtag_id)` makes the parser safe to run twice without duplicate rows.
+
+**When NOT to reach for a callback.** When the side effect belongs to the caller, not the model — e.g., "send a welcome email" usually belongs in the sign-up controller (or a service object the controller calls), not in `User#after_create`. Callbacks are easy to add and hard to remove; a long chain of them turns a model into a hard-to-reason-about machine. Use them for invariants the model itself owns (cache columns, derived data, hashtag extraction); reach for service objects or jobs for everything else.
+
+#### ActiveStorage — file attachments without a separate table
+
+Avatar uploads use Rails' built-in ActiveStorage. The setup is three calls:
+
+1. `bin/rails active_storage:install` creates three tables: `active_storage_blobs` (the actual file metadata + checksum), `active_storage_attachments` (the join row tying a blob to a model), and `active_storage_variant_records` (cached image variants).
+2. `app/models/user.rb` declares `has_one_attached :avatar do |attachable| … end`. Inside the block, you predefine *named variants* — image transformations Rails will produce lazily on first request and cache.
+3. The settings form just has `<%= form.file_field :avatar %>` — Rails auto-sets `multipart: true` on the surrounding `form_with`.
+
+Rendering uses `image_tag(user.avatar.variant(:thumb))`. The first time someone hits that URL, ActiveStorage generates the resized image (via image_processing + libvips) and caches it. Subsequent requests serve from cache. The URL itself is signed and time-limited so attackers can't hit `?w=99999` to DoS your server.
+
+**Content-type & size validation.** ActiveStorage doesn't validate uploads by default — you do. See `app/models/user.rb:78-90` for `avatar_must_be_a_supported_image`, which checks `avatar.blob.content_type` and `byte_size`, and `.detach`es the attachment on rejection so the failed save doesn't leave a dangling blob. Trust the bytes, not the form-supplied content type: ActiveStorage re-analyzes the file, so passing `Content-Type: text/plain` while sending real PNG bytes will still be detected as `image/png`. Your test must use an actual non-image file — see `test/fixtures/files/not_an_image.txt` for that case.
+
+**Storage backend.** In `config/storage.yml`, dev uses local disk (`storage/`); production typically swaps in S3, GCS, or Azure with one line. No code changes needed in your models. That's the value of ActiveStorage — the file lifecycle is the same regardless of where bytes live.
 
 ### 3.3 Validations
 
