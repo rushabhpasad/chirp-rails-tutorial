@@ -4,7 +4,7 @@ This is a reading guide, not API docs. Follow the sections in order. Each sectio
 
 The goal: by the time you've read all 8 sections, you'll be able to read any Rails codebase without getting lost.
 
-> **Status:** Sections 1–4 and 6–8 are written (Phases 0–5 done). Section 3 covers self-referential, `has_many :through`, polymorphic associations, callbacks, and ActiveStorage. Section 5 (views, partials, Hotwire) lands with Phase 6.
+> **Status:** All eight sections complete (Phases 0–6 done). Section 3 covers self-referential, `has_many :through`, polymorphic, callbacks, and ActiveStorage. Section 5 covers views, partials, layouts, form helpers, helpers, Hotwire (Drive + Frames + Streams), and Propshaft.
 
 ---
 
@@ -684,15 +684,131 @@ rate_limit to: 10, within: 3.minutes, only: :create, with: -> { redirect_to new_
 
 ---
 
-## 5. Views, partials, layouts, Hotwire — *(Phase 6)*
+## 5. Views, partials, layouts, Hotwire
 
-To be filled in after we add the `_post.html.erb` partial. Will cover:
+The view layer is what the user actually sees. It's also where Rails has the most conventions you have to internalize — partials, layouts, helpers, route helpers, form builders, Hotwire. Walk through it once and the rest will feel like patterns rather than magic.
 
-- ERB tag forms (`<% %>` vs. `<%= %>`)
-- Partials (`render "post"`) and partial collections (`render @posts`)
-- Form helpers (`form_with model: @post`)
-- `link_to` and route helpers
-- Turbo Frames — the one demo on the like button
+### 5.1 ERB recap
+
+Two tag forms, used everywhere:
+
+```erb
+<%   ruby code that runs but renders nothing  %>
+<%=  ruby code whose return value is rendered %>
+<%#  comment — but: do NOT embed <%= … %> inside; ERB still parses the inner tags %>
+```
+
+Output is HTML-escaped by default. `string.html_safe` marks a string as already-safe so Rails won't escape it again. `safe_join(array)` is the right way to concatenate a mix of safe and unsafe strings — see `app/helpers/application_helper.rb:25` (`linkify_hashtags`).
+
+### 5.2 Layouts and `yield`
+
+Every controller action renders a template wrapped in a layout. The default layout is `app/views/layouts/application.html.erb` — open it and trace:
+
+- `<%= content_for(:title) || "Chirp" %>` (line 4) — each page sets its own title via `<% content_for :title, "Settings · Chirp" %>` at the top of the page template.
+- `<%= csrf_meta_tags %>` (line 9) — emits the CSRF token; required for form posts.
+- `<%= stylesheet_link_tag :app %>` (line 22) — pulls the compiled Tailwind CSS.
+- `<%= javascript_importmap_tags %>` (line 23) — wires up importmap-managed JS (Turbo + Stimulus).
+- `<%= yield %>` (line 53) — this is where the per-action template gets injected.
+
+You override layouts per controller (`layout "minimal"`) or per action (`render layout: "minimal"`) if you ever need to. We don't, here.
+
+### 5.3 Partials and the underscore convention
+
+A partial is a view fragment whose filename starts with `_`. Reference it without the underscore in `render`:
+
+| File | How you render it |
+| --- | --- |
+| `app/views/posts/_post.html.erb` | `render "post", post: foo` or `render foo` (if foo is a Post) |
+| `app/views/shared/_flash.html.erb` | `render "shared/flash"` |
+| `app/views/likes/_button.html.erb` | `render "likes/button", likeable: foo` |
+
+**Lookup rules.** `render "post"` looks for `<current_controller>/_post.html.erb` first, then falls back to `application/_post.html.erb`. So a partial rendered from a view *can* fail to find itself if a different controller is doing the rendering — see `app/views/posts/show.html.erb:8` (`render "posts/post", post: @post`), which uses the absolute path. That's the safe choice for any partial you might render from a controller other than its own.
+
+### 5.4 Collection rendering
+
+`<%= render @posts %>` is the single most idiomatic line in a Rails view. For a collection, Rails:
+
+1. Looks at the class of the first element (`Post`).
+2. Finds `app/views/posts/_post.html.erb`.
+3. Renders it once per element, with the local `post` (the singular class name) set to each element in turn.
+
+You can override the locals' name: `render partial: "blurb", collection: @posts, as: :p` would expose each post as `p`. But the convention covers 95% of cases — name your partial after the class, and `render @collection` just works.
+
+### 5.5 Form helpers
+
+`form_with model: @post` is the magic builder. It infers:
+
+- The HTTP method (POST for new records, PATCH for existing).
+- The URL (`/posts` or `/posts/:id`).
+- The form field name prefix (`post[body]`, `post[user_id]`, …) — which is what `params.require(:post).permit(...)` in the controller then pulls out.
+- Whether the form needs `multipart: true` (Rails turns this on automatically when you include a `file_field`).
+
+`form.text_field :body`, `form.text_area :body`, `form.email_field :email_address`, `form.file_field :avatar`, `form.submit "Save"` — these build inputs with the right name attribute. They also pre-populate from `@post` if it has the attribute set, which is what makes "re-render the form with what the user typed + errors" trivial.
+
+`button_to` is "a one-button form." It generates a real `<form>` with a hidden CSRF token and a single submit button — used everywhere we need a destructive action (delete a post, sign out, follow/unfollow). It's the right way to do destructive actions; `link_to … method: :delete` is deprecated because it depends on JS to intercept the click.
+
+### 5.6 `link_to`, route helpers, and CSRF
+
+`link_to "@#{post.user.username}", profile_path(username: post.user.username)` — first argument is the visible text, second is the URL (a route helper is just easier to type than a raw string).
+
+Route helpers come from `config/routes.rb`. `resources :posts` gives you `posts_path` (index/create), `post_path(post)` (show/destroy), `new_post_path`, `edit_post_path(post)`. Named routes (`get "/sign_up", as: :sign_up`) give you `sign_up_path`. Run `bin/rails routes` to see them all.
+
+### 5.7 Helpers — your custom view methods
+
+Anything in `app/helpers/*.rb` is auto-mixed into every view. We have two custom helpers in `app/helpers/application_helper.rb`:
+
+- `avatar_tag(user, size:, css:)` — renders the variant image, or an initials placeholder when the user hasn't uploaded one. Hides ActiveStorage and the "what if it's missing" logic from every template.
+- `linkify_hashtags(text)` — turns `#word` into `<a href="/tags/word">#word</a>` while leaving the rest of the body HTML-escaped. The key implementation detail: it scans the *raw* text first, then escapes each non-tag chunk, then `safe_join`s the result. If you escape first and then scan, the `&#39;` in `Carol's` looks like a `#39` hashtag — really.
+
+Rule of thumb: extract a helper the moment a view file starts containing more Ruby than HTML.
+
+### 5.8 Hotwire — Turbo Drive, Turbo Frames, Turbo Streams
+
+Hotwire is the default JS layer in Rails 8. Three pieces; we use one and a half.
+
+#### Turbo Drive (always on)
+
+Every `<a>` and `<form>` becomes an async navigation by default. Turbo intercepts the click/submit, fetches the next page via fetch(), and swaps just the `<body>` — no full document reload. Effect: navigation feels SPA-fast without writing a single line of JS. The cost: no JS at all on most pages.
+
+Turbo Drive is opt-in to disable per-element (`data: { turbo: false }`) and per-link (`data: { turbo_method: :delete, turbo_confirm: "Sure?" }` lets you turn a `<a>` into a real DELETE if you must).
+
+#### Turbo Frames (we use this on the like button)
+
+A `<turbo-frame id="X">` element is a self-contained chunk of the page. When a link or form *inside* the frame triggers a navigation:
+
+1. Turbo issues the request to the URL.
+2. Server responds (full page, or a partial with the frame).
+3. Turbo finds `<turbo-frame id="X">` in the response and swaps **only that frame's content** into the current page — everything outside the frame stays untouched.
+
+Open `app/views/likes/_button.html.erb`. The whole partial is wrapped in:
+
+```erb
+<%= turbo_frame_tag "like_for_#{likeable.class.name.downcase}_#{likeable.id}" do %>
+  …
+<% end %>
+```
+
+When you click ♡, the form posts to `/posts/:id/like`. The controller does its work and `redirect_back`s to the page you were on. Turbo follows the redirect, requests the new full page HTML, and finds the same `<turbo-frame id="like_for_post_42">` in it — but with `♥ 1` now instead of `♡ 0`. It swaps that frame's content in and you stay where you were.
+
+**The two requirements:** the frame ID has to be stable (we derive it from `likeable.class` + `likeable.id`), and the destination page has to render a frame with that same ID. Both are satisfied because we always render likes through the same partial.
+
+#### Turbo Streams (we don't use, but worth knowing)
+
+A response of `Content-Type: text/vnd.turbo-stream.html` containing `<turbo-stream action="replace" target="...">` lets the server push targeted DOM mutations after a form submit, without a full-page round-trip. Useful for "broadcast this new post to everyone with the timeline open" via Action Cable. Heavier than frames; reach for it when frames aren't expressive enough.
+
+### 5.9 Stimulus (the modest JS framework)
+
+Hotwire's other half. You write a controller (`app/javascript/controllers/foo_controller.js`), reference it from a `data-controller="foo"` attribute, and Stimulus binds it. We don't have any custom Stimulus controllers — Turbo Drive + Turbo Frames + Tailwind's hover/focus states cover everything. Add one when you need real client-side interactivity (an autocomplete dropdown, a drag-and-drop reorder, a character counter on the post composer).
+
+### 5.10 Propshaft (the asset pipeline)
+
+Rails 8's asset pipeline is **Propshaft** — a simple "fingerprint files and serve them" model. CSS goes through `tailwindcss-rails`, which runs the Tailwind CLI in watch mode (see `Procfile.dev:2`) to compile `app/assets/tailwind/application.css` → `app/assets/builds/application.css`. Propshaft then fingerprints that built file in production.
+
+JS uses **importmap** (`config/importmap.rb`) — no bundler, no `node_modules`. Modern browsers load ES modules natively; the importmap just maps `import "@hotwired/turbo-rails"` → a real URL Propshaft serves.
+
+That's a deliberately small surface area. No Webpack, no Vite, no `npm install` for your stylesheets. If you've used Next.js or modern React tooling, the simplicity is jarring at first — and freeing once you internalize it.
+
+---
 
 ---
 
