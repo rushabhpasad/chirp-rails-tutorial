@@ -4,7 +4,7 @@ This is a reading guide, not API docs. Follow the sections in order. Each sectio
 
 The goal: by the time you've read all 8 sections, you'll be able to read any Rails codebase without getting lost.
 
-> **Status:** Sections 1–4 and 6–8 are written (Phases 0–3 done). Section 3 now also covers self-referential and `has_many :through` associations. Section 5 (views, partials, Hotwire) lands with Phase 6.
+> **Status:** Sections 1–4 and 6–8 are written (Phases 0–4 done). Section 3 covers self-referential, `has_many :through`, and polymorphic associations. Section 5 (views, partials, Hotwire) lands with Phase 6.
 
 ---
 
@@ -383,9 +383,47 @@ alice.unfollow(bob)        # destroys it
 
 Note `Current.user.posts.find(params[:id])` (in `PostsController#destroy`) and the same pattern in `User#follow` — using an association to scope a query is a load-bearing security idiom: a user can't destroy someone else's post or modify their own follow set in a way that affects another user, because the lookup is constrained by the association.
 
+#### Polymorphic `belongs_to` — the Like model
+
+A "like" should attach to either a `Post` or a `Comment`. We don't want two tables (`post_likes`, `comment_likes`) and two near-identical models. Polymorphic associations solve this with one table whose rows can point at *any* model.
+
+`app/models/like.rb:1-6`:
+
+```ruby
+class Like < ApplicationRecord
+  belongs_to :user
+  belongs_to :likeable, polymorphic: true
+  validates :user_id, uniqueness: { scope: [:likeable_type, :likeable_id] }
+end
+```
+
+Two things to notice:
+
+1. **`polymorphic: true`** makes Rails store *two* columns instead of one foreign-key column: `likeable_type` (the model name as a string — `"Post"` or `"Comment"`) and `likeable_id`. The migration line that creates them is `t.references :likeable, polymorphic: true` (`db/migrate/20260520051424_create_likes.rb:6`).
+2. **No DB-level foreign key.** Because the target table varies per row, you can't enforce referential integrity at the DB level the way you can for a normal `belongs_to`. The application is responsible for not creating dangling pointers.
+
+The other side — `has_many … as:` — appears on `Post` and `Comment`:
+
+```ruby
+# app/models/post.rb
+has_many :likes, as: :likeable, dependent: :destroy
+
+# app/models/comment.rb
+has_many :likes, as: :likeable, dependent: :destroy
+```
+
+`as: :likeable` says "I'm the target side of the polymorphic association named `:likeable`." Rails translates `post.likes` into `Like.where(likeable_type: "Post", likeable_id: post.id)`.
+
+**Uniqueness across the pair.** The validation `uniqueness: { scope: [:likeable_type, :likeable_id] }` is *not* enough on its own — under a race, two concurrent requests can both pass validation and both write a row. We also added a composite unique index in the migration (`add_index :likes, [:user_id, :likeable_type, :likeable_id], unique: true`). That's the only thing that actually prevents the race. Always pair model-level uniqueness with a DB-level unique index.
+
+**Polymorphic in fixtures.** See `test/fixtures/likes.yml` — when the column is polymorphic you write the value as `<row_name> (<ClassName>)`, e.g. `likeable: alices_hello (Post)`. Rails sets both `_id` and `_type` from that one line.
+
+**When to reach for polymorphic.** When you'd otherwise create two near-identical tables/models that differ only in what they belong to. Likes, comments-on-many-things, attachments, tags-on-many-things, audit logs. When the related thing varies but the behavior is the same.
+
+**When *not* to.** When each "type" has materially different behavior or columns. Then you really do want two models, and you're hiding the difference rather than removing it.
+
 #### Coming in later phases
 
-- Polymorphic `belongs_to` — Phase 4 (`Like.likeable`)
 - `after_create_commit` callback — Phase 5 (hashtag parsing on Post)
 
 ### 3.3 Validations
