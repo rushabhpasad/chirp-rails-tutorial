@@ -54,4 +54,23 @@ FOLLOWS.each do |follower_name, followed_name|
   follower.follow(followed)
 end
 
-puts "Seeded #{User.count} users, #{Post.count} posts, #{Follow.count} follows."
+# A couple of comments + likes so the dev DB has some interaction data.
+ada   = User.find_by!(username: "ada")
+linus = User.find_by!(username: "linus")
+grace = User.find_by!(username: "grace")
+
+linus_first   = linus.posts.find_by!(body: "Pushed v0.01. It boots.")
+ada_first     = ada.posts.find_by!(body: "Just sketched out the Analytical Engine. Anyone want to review?")
+
+# Comments (idempotent via find_or_create_by)
+ada_comment = linus_first.comments.find_or_create_by!(user: ada, body: "Ship it 🚢")
+grace.comments.find_or_create_by!(post: ada_first, body: "Excellent. Submit it for review.")
+
+# Likes (find_or_create_by is naturally idempotent — covers the polymorphic API)
+linus.likes.find_or_create_by!(likeable: ada_first)
+grace.likes.find_or_create_by!(likeable: ada_first)
+ada.likes.find_or_create_by!(likeable: linus_first)
+linus.likes.find_or_create_by!(likeable: ada_comment)   # like on a comment, not a post
+
+puts "Seeded #{User.count} users, #{Post.count} posts, #{Follow.count} follows, " \
+     "#{Comment.count} comments, #{Like.count} likes."

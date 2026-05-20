@@ -14,8 +14,16 @@ Rails.application.routes.draw do
   # --- Public profile at /@username ---
   get "/@:username", to: "users#show", as: :profile, constraints: { username: /[A-Za-z0-9_]+/ }
 
-  # --- Posts ---
-  resources :posts, only: [:index, :create, :destroy]
+  # --- Posts (with nested comments + polymorphic like) ---
+  resources :posts, only: [:index, :show, :create, :destroy] do
+    resources :comments, only: [:create, :destroy]
+    resource  :like,     only: [:create, :destroy]
+  end
+
+  # --- Likes on comments (same LikesController, different parent) ---
+  resources :comments, only: [] do
+    resource :like, only: [:create, :destroy]
+  end
 
   # --- Follows (nested under users) ---
   resources :users, only: [] do

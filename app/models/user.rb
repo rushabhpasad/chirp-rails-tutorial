@@ -4,6 +4,8 @@ class User < ApplicationRecord
   has_secure_password
   has_many :sessions, dependent: :destroy
   has_many :posts,    dependent: :destroy
+  has_many :comments, dependent: :destroy
+  has_many :likes,    dependent: :destroy
 
   # --- Follow graph (self-referential through `follows`) ---
 
@@ -48,6 +50,10 @@ class User < ApplicationRecord
 
   def following?(other_user)
     following.exists?(other_user.id)
+  end
+
+  def liked?(likeable)
+    likes.exists?(likeable: likeable)
   end
 
   # IDs that should appear in this user's timeline: people they follow + themselves.

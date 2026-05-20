@@ -1,0 +1,10 @@
+# Polymorphic fixtures use the `<row_name> (ClassName)` syntax to set
+# both <attr>_id and <attr>_type at once.
+
+bob_likes_alices_post:
+  user: two
+  likeable: alices_hello (Post)
+
+alice_likes_bobs_comment:
+  user: one
+  likeable: alices_comment_on_bobs_post (Comment)

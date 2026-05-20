@@ -1,0 +1,9 @@
+bobs_comment_on_alices_hello:
+  body: "Welcome!"
+  user: two       # bob
+  post: alices_hello
+
+alices_comment_on_bobs_post:
+  body: "Congrats."
+  user: one       # alice
+  post: bobs_post

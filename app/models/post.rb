@@ -3,6 +3,9 @@ class Post < ApplicationRecord
 
   belongs_to :user
 
+  has_many :comments, dependent: :destroy
+  has_many :likes,    as: :likeable, dependent: :destroy   # polymorphic — see Like
+
   normalizes :body, with: ->(b) { b.to_s.strip }
 
   validates :body, presence: true, length: { maximum: MAX_BODY_LENGTH }

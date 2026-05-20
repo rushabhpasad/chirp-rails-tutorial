@@ -1,0 +1,26 @@
+<%# Renders a single comment. Pass `comment:` (an instance of Comment). %>
+<article class="rounded-md border border-gray-200 bg-white p-3">
+  <header class="flex items-baseline justify-between gap-2">
+    <div class="flex items-baseline gap-2">
+      <%= link_to "@#{comment.user.username}",
+            profile_path(username: comment.user.username),
+            class: "text-sm font-semibold text-gray-900 hover:text-blue-600" %>
+      <span class="text-xs text-gray-500">
+        <%= time_ago_in_words(comment.created_at) %> ago
+      </span>
+    </div>
+
+    <% if authenticated? && Current.user == comment.user %>
+      <%= button_to "Delete", post_comment_path(comment.post, comment),
+            method: :delete,
+            form: { data: { turbo_confirm: "Delete this comment?" } },
+            class: "text-xs text-red-600 hover:text-red-700 underline" %>
+    <% end %>
+  </header>
+
+  <p class="mt-1 whitespace-pre-line text-sm text-gray-800"><%= comment.body %></p>
+
+  <footer class="mt-2">
+    <%= render "likes/button", likeable: comment %>
+  </footer>
+</article>
