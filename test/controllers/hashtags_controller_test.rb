@@ -14,9 +14,11 @@ class HashtagsControllerTest < ActionDispatch::IntegrationTest
     assert_select "article p", text: /Trying out/
   end
 
-  test "GET /tags/unknown returns 404" do
+  test "GET /tags/unknown still renders with empty state (so comment-only hashtags don't 404)" do
     get hashtag_path(name: "doesnotexist")
-    assert_response :not_found
+    assert_response :success
+    assert_select "h1", "#doesnotexist"
+    assert_select "article", count: 0
   end
 
   test "lookup is case-insensitive" do
